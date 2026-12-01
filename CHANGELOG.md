@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `MongoCommandQuery` for count, distinct and acknowledged CRUD writes, including BSON-aware workload persistence, replay, and upfront explain/profile eligibility checks.
+
 ## 0.4.2 — 2026-11-27
 
 - Add a contributor guide for evaluating, implementing and verifying a new database backend.

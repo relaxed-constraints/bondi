@@ -2,7 +2,7 @@
 
 BONDI provides reusable components for students and researchers working with document databases:
 
-- **Native queries:** describe MongoDB find/aggregation queries, Couchbase SQL++ and PostgreSQL reads.
+- **Native queries:** describe MongoDB find, aggregation and CRUD command queries, Couchbase SQL++ and PostgreSQL reads.
 - **Query execution:** run individual queries or workloads, with optional concurrency.
 - **Explain and profiling:** inspect plans and extract common execution metrics.
 - **Workload persistence:** save and reload queries with their pattern IDs.

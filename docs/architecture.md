@@ -11,7 +11,7 @@ independently. The toolkit has no dependency on mdbrtools or sibling repositorie
 
 ## Native queries, shared operations
 
-MongoDB find/pipeline objects, Couchbase SQL++ objects, and PostgreSQL SQL objects preserve native query forms.
+MongoDB find, pipeline and single-reply command objects, Couchbase SQL++ objects, and PostgreSQL SQL objects preserve native query forms.
 There is no intermediate query language or cross-backend translation.
 MongoDB find queries can be explicitly converted to aggregation through
 `MongoFindQuery.to_aggregate()` for supported syntax. `Query` is a small
@@ -65,7 +65,7 @@ project-specific rules can be supplied through callbacks.
 
 Queries are mutable and validated at checkpoints. JSONL workloads persist concrete
 native query envelopes and pattern IDs, not connections or execution results.
-MongoDB filter/projection/pipeline payloads preserve BSON types; envelope metadata uses plain
+MongoDB filter/projection/pipeline and command payloads preserve BSON types; envelope metadata uses plain
 JSON. Fingerprints describe serialized representations, not semantic equivalence.
 Versioned schema snapshots persist the observation tree and typed retained scalars.
 Loading rebuilds parent links and lookup indexes; global field encounter order is

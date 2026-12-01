@@ -27,6 +27,11 @@ For structural predicate, operator and stage counts, see the
       show_root_heading: true
       heading_level: 2
 
+::: bondi.mongodb.MongoCommandQuery
+    options:
+      show_root_heading: true
+      heading_level: 2
+
 ::: bondi.mongodb.loads_query_json
     options:
       show_root_heading: true

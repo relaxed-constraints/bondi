@@ -9,7 +9,13 @@ from typing import Any, Literal, Self
 
 import pymongo
 from pymongo import AsyncMongoClient
-from pymongo.errors import ConnectionFailure, OperationFailure
+from pymongo.errors import (
+    ConnectionFailure,
+    OperationFailure,
+    WriteConcernError,
+    WriteError,
+    WTimeoutError,
+)
 
 from bondi._callbacks import _CallbackAbort, _ResultCallback, _ResultCallbacks
 from bondi._health import (
@@ -26,10 +32,11 @@ from bondi.connection import MongoConnection
 from bondi.execution import DatabaseUnavailableError, ExecutionResult
 from bondi.load import LoadCallback, LoadResult, Selection
 from bondi.mongodb.aggregate import MongoAggregateQuery
+from bondi.mongodb.command import _COMMAND_NAMES, MongoCommandQuery
 from bondi.mongodb.query import MongoFindQuery
 from bondi.workload import Workload
 
-MongoQuery = MongoFindQuery | MongoAggregateQuery
+MongoQuery = MongoFindQuery | MongoAggregateQuery | MongoCommandQuery
 ProfileVerbosity = Literal["executionStats", "allPlansExecution"]
 
 # Driver/server operation failures are data; invalid API use and programming
@@ -71,6 +78,48 @@ def _options(
     if conflicts:
         raise ValueError(f"{name} overrides reserved fields: {', '.join(sorted(conflicts))}")
     return dict(value)
+
+
+def _validate_command_options(query: MongoCommandQuery, options: Mapping, *, diagnostic: bool):
+    name = next(iter(query.command))
+    # Write concern and command contents are part of the replayable request.
+    reserved = _COMMAND_FIELDS | _COMMAND_NAMES | {"writeConcern"} | query.command.keys()
+    if conflicts := reserved.intersection(options):
+        raise ValueError(f"query_kwargs overrides reserved command fields: {sorted(conflicts)}")
+    if diagnostic:
+        if name == "insert":
+            raise ValueError("MongoDB cannot explain or profile insert")
+        if name in ("update", "delete") and len(query.command[name + "s"]) != 1:
+            raise ValueError(f"MongoDB can only explain or profile one {name} statement")
+
+
+def _command_result(name: str, reply: dict, collect: bool, start: float, probe_ms: float):
+    # A successful command envelope can still describe a partially failed write.
+    if errors := reply.get("writeErrors"):
+        first = errors[0]
+        raise WriteError(first.get("errmsg", "Write failed"), first.get("code"), reply)
+    if error := reply.get("writeConcernError"):
+        error_type = (
+            WTimeoutError if error.get("errInfo", {}).get("wtimeout") else WriteConcernError
+        )
+        raise error_type(error.get("errmsg", "Write concern failed"), error.get("code"), reply)
+
+    rows = []
+    if name == "count":
+        rows = [reply["n"]]
+    elif name == "distinct":
+        rows = reply["values"]
+    elif name == "findAndModify" and reply["value"] is not None:
+        rows = [reply["value"]]
+
+    retain_reply = collect or name not in ("distinct", "findAndModify")
+    return ExecutionResult(
+        (perf_counter() - start) * 1000,
+        row_count=len(rows),
+        documents=rows if collect else None,
+        raw=reply if retain_reply else None,
+        health_check_elapsed_ms=probe_ms,
+    )
 
 
 class AsyncMongoExecutor:
@@ -212,8 +261,8 @@ class AsyncMongoExecutor:
 
     def _validate_query(self, query: MongoQuery) -> None:
         self._check_open()
-        if not isinstance(query, (MongoFindQuery, MongoAggregateQuery)):
-            raise TypeError("Expected MongoFindQuery or MongoAggregateQuery")
+        if not isinstance(query, (MongoFindQuery, MongoAggregateQuery, MongoCommandQuery)):
+            raise TypeError("Expected MongoFindQuery, MongoAggregateQuery or MongoCommandQuery")
         query.validate()
 
     def _timeout(self):
@@ -235,10 +284,13 @@ class AsyncMongoExecutor:
         collect_results: bool = False,
         query_kwargs: Mapping[str, Any] | None = None,
     ) -> ExecutionResult:
-        """Fully consume a find/aggregation cursor, optionally retaining documents.
+        """Consume a find/aggregation cursor or execute a single-reply CRUD command.
 
-        query_kwargs uses native PyMongo find/aggregate keyword names and cannot
-        override represented query fields. Operation exceptions propagate directly.
+        For command queries row_count counts application output. The complete reply is
+        retained in raw except for uncollected distinct and findAndModify payloads.
+
+        query_kwargs supplies PyMongo cursor options or additional native command fields.
+        Conflicting keywords raise ValueError. Operation exceptions propagate directly.
         Timing excludes validation and scheduling, includes consumption and cursor
         cleanup. Failed partial results are discarded. Cursors close on all exits.
 
@@ -249,6 +301,24 @@ class AsyncMongoExecutor:
         if type(collect_results) is not bool:
             raise TypeError("collect_results must be a boolean")
         options = _options(query_kwargs, _QUERY_FIELDS, "query_kwargs")
+        if isinstance(query, MongoCommandQuery):
+            _validate_command_options(query, options, diagnostic=False)
+            name = next(iter(query.command))
+            db = self.client[query.database]
+            command = {**query.command, **options}
+            if name not in ("count", "distinct") and "writeConcern" not in command:
+                concern = db.write_concern
+                if not concern.acknowledged:
+                    raise ValueError("MongoCommandQuery requires acknowledged writes")
+                if concern.document:
+                    command["writeConcern"] = concern.document
+
+            probe_ms = await _preflight(self)
+            start = perf_counter()
+            with self._timeout():
+                reply = await db.command(command)
+                return _command_result(name, reply, collect_results, start, probe_ms)
+
         collection = self.client[query.collection.database][query.collection.collection]
         documents = [] if collect_results else None
         count = 0
@@ -342,7 +412,12 @@ class AsyncMongoExecutor:
         self._validate_query(query)
         inner_options = _options(query_kwargs, _QUERY_FIELDS, "query_kwargs")
         outer_options = _options(command_kwargs, _COMMAND_FIELDS, "command_kwargs")
-        if isinstance(query, MongoFindQuery):
+        if isinstance(query, MongoCommandQuery):
+            _validate_command_options(query, inner_options, diagnostic=True)
+            inner = dict(query.command)
+            database = query.database
+        elif isinstance(query, MongoFindQuery):
+            database = query.collection.database
             inner = {"find": query.collection.collection, "filter": query.filter}
             for name, value in (
                 ("projection", query.projection),
@@ -353,13 +428,14 @@ class AsyncMongoExecutor:
                 if value is not None:
                     inner[name] = value
         else:
+            database = query.collection.database
             inner = {
                 "aggregate": query.collection.collection,
                 "pipeline": query.pipeline,
                 "cursor": {},
             }
         inner.update(inner_options)
-        db = self.client[query.collection.database]
+        db = self.client[database]
         probe_ms = await _preflight(self)
         start = perf_counter()
         with self._timeout():
@@ -489,6 +565,7 @@ class AsyncMongoExecutor:
         return await self._workload(
             workload,
             lambda query: self.run(query, collect_results=collect_results, query_kwargs=options),
+            options=options,
             on_result=on_result,
         )
 
@@ -502,7 +579,7 @@ class AsyncMongoExecutor:
     ) -> list[ExecutionResult | None]:
         """Collect planning-only explains with run_workload's scheduling/error and callback policy.
 
-        Validate all query types and reserved options before issuing operations.
+        Validate command eligibility and reserved options for every entry before execution.
 
         Returns:
             Explain outcomes in workload order, with `None` for unstarted entries.
@@ -512,6 +589,8 @@ class AsyncMongoExecutor:
         return await self._workload(
             workload,
             lambda query: self.explain(query, query_kwargs=inner, command_kwargs=outer),
+            options=inner,
+            diagnostic=True,
             on_result=on_result,
         )
 
@@ -526,7 +605,7 @@ class AsyncMongoExecutor:
     ) -> list[ExecutionResult | None]:
         """Profile entries with run_workload's concurrency, failure and callback policy.
 
-        Validate verbosity, query types and reserved options before issuing operations.
+        Validate verbosity, command eligibility and reserved options before issuing operations.
         Results contain raw diagnostics, without automatic parsing or query documents.
 
         Returns:
@@ -540,6 +619,8 @@ class AsyncMongoExecutor:
             lambda query: self.profile(
                 query, verbosity=verbosity, query_kwargs=inner, command_kwargs=outer
             ),
+            options=inner,
+            diagnostic=True,
             on_result=on_result,
         )
 
@@ -548,6 +629,8 @@ class AsyncMongoExecutor:
         workload: Workload,
         operation: Callable[[MongoQuery], Awaitable[ExecutionResult]],
         *,
+        options: Mapping,
+        diagnostic: bool = False,
         on_result: _ResultCallback | None = None,
     ) -> list[ExecutionResult | None]:
         callbacks = _ResultCallbacks(on_result)
@@ -555,8 +638,13 @@ class AsyncMongoExecutor:
         if not isinstance(workload, Workload):
             raise TypeError("workload must be a Workload")
         workload.validate()
-        for entry in workload:
+        for index, entry in enumerate(workload):
             self._validate_query(entry.query)
+            if isinstance(entry.query, MongoCommandQuery):
+                try:
+                    _validate_command_options(entry.query, options, diagnostic=diagnostic)
+                except ValueError as error:
+                    raise ValueError(f"entry {index}: {error}") from error
         results: list[ExecutionResult | None] = [None] * len(workload)
         next_index = 0
         stopped = False

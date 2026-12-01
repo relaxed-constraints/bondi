@@ -15,6 +15,7 @@ def _query_types() -> dict:
     """Resolve native loaders lazily to avoid importing executors during module setup."""
     from bondi.couchbase import CouchbaseQuery
     from bondi.mongodb.aggregate import MongoAggregateQuery
+    from bondi.mongodb.command import MongoCommandQuery
     from bondi.mongodb.query import MongoFindQuery
     from bondi.postgresql.query import PostgresQuery
 
@@ -22,6 +23,7 @@ def _query_types() -> dict:
         "postgresql.sql": PostgresQuery,
         "mongodb.find": MongoFindQuery,
         "mongodb.aggregate": MongoAggregateQuery,
+        "mongodb.command": MongoCommandQuery,
         "couchbase.sqlpp": CouchbaseQuery,
     }
 
@@ -102,7 +104,7 @@ class Workload:
     in the caller's list does not affect the workload, but editing shared entries
     or queries does. Use copy.deepcopy explicitly for independent contents.
 
-    Same-backend validation permits MongoDB find and aggregation queries together,
+    Same-backend validation permits MongoDB find, aggregation and command queries together,
     including different named databases/collections. It rejects mixing MongoDB and
     Couchbase. An empty workload is valid and has no backend restriction until
     populated. The rule is checked at construction and on validate(), not on edits.
@@ -169,7 +171,7 @@ class Workload:
         preserved; pattern definitions and Python reference sharing are not saved.
         An empty workload writes an empty file. Parent directories must exist.
 
-        Only the three built-in query classes are persistable. A temporary sibling
+        Only the registered built-in query classes are persistable. A temporary sibling
         file is replaced into place only after every entry serializes successfully.
         On failure, the old destination is preserved and the temporary file removed.
         Do not mutate the workload while saving.

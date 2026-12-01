@@ -224,6 +224,13 @@ Non-string inputs raise `TypeError`; missing dots, empty names, and null charact
 raise `ValueError`. This constructor was added after the 0.1.4 release; check the
 installed API before using it in a pinned consumer project.
 
+Check for `MongoCommandQuery` when replaying MongoDB CRUD workloads in newer
+checkouts. It accepts a database and native count, distinct, insert, update, delete
+or findAndModify command. Use the full reply in `raw` for write counts. Enable
+collection to retain distinct values or a findAndModify document. Explain/profile
+accept five command types and require a single update/delete statement. Insert
+is replay-only.
+
 `MongoAggregateQuery` describes pipelines. `CouchbaseQuery` preserves SQL++
 text and named/positional parameters. Workloads preserve order and optional integer
 pattern IDs and contain one backend. MongoDB payload persistence preserves BSON

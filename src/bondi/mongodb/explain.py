@@ -3,6 +3,7 @@
 import math
 from typing import Any
 
+from bondi.mongodb.command import _COMMAND_NAMES
 from bondi.summary import QuerySummary
 
 # These stages do not introduce additional collection reads. Unknown stages (including
@@ -112,7 +113,8 @@ def summarize(raw: dict[str, Any] | None) -> QuerySummary:
     This is structural validation of the fields consumed, not the entire MongoDB schema.
 
     Args:
-        raw: ExecutionResult.raw from explain/profile, or None from ordinary run.
+        raw: ExecutionResult.raw from explain/profile. Ordinary command replies are outside
+            the diagnostic input contract.
             None returns an empty summary. Check result.status first: failed workload
             entries also have raw=None.
 
@@ -162,6 +164,11 @@ def summarize(raw: dict[str, Any] | None) -> QuerySummary:
         raise ValueError("Explained execution did not succeed")
     elapsed = _metric(stats, "executionTimeMillis", time=True)
     returned = _metric(stats, "nReturned")
+    # Command plans count records emitted by the execution stage. Their application
+    # output (a scalar count, distinct values or a write reply) has different cardinality.
+    command = raw.get("command")
+    if isinstance(command, dict) and next(iter(command), None) in _COMMAND_NAMES:
+        returned = None
     documents = _metric(stats, "totalDocsExamined")
     keys = _metric(stats, "totalKeysExamined")
     if pipeline is not None and len(pipeline) > 1:

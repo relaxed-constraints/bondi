@@ -21,6 +21,7 @@ This page tracks capabilities and open work, not a commitment to release dates.
 - Offline MongoDB query statistics with versioned counts, structural depth/fan-out,
   and optional nested-pipeline scope.
 - Explicit conversion of supported MongoDB find queries to aggregation pipelines.
+- Single-reply MongoDB CRUD command replay and workload persistence.
 - Native MongoDB find/aggregation, Couchbase SQL++ and PostgreSQL SQL query descriptions.
 - Single-backend workloads, JSONL persistence and query fingerprints.
 - Synchronous and asynchronous execution, explain and profile for all three backends.

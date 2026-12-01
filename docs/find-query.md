@@ -52,6 +52,30 @@ The pipeline stays native and ordered. The toolkit validates basic structure;
 MongoDB validates operators and expressions. A pipeline can include write stages,
 so use database permissions appropriate to your experiment.
 
+## Native CRUD commands
+
+`MongoCommandQuery(database, command)` describes one `count`, `distinct`, `insert`,
+`update`, `delete` or `findAndModify`. Put the command name first. Its value names
+the collection. For example, this request reserves stock only while stock is available.
+
+```python
+from bondi.mongodb import MongoCommandQuery
+
+reserve_stock = MongoCommandQuery(
+    database="shop",
+    command={
+        "update": "inventory",
+        "updates": [{"q": {"sku": "A17", "stock": {"$gt": 0}}, "u": {"$inc": {"stock": -1}}}],
+    },
+)
+```
+
+The constructor copies the command. Its version-1 `mongodb.command` envelope
+preserves key order and BSON values in Canonical Extended JSON. Use explicit IDs
+in inserts when later workload entries reference the inserted records. Each entry
+replays one native command through PyMongo's database command interface. The batch
+must fit MongoDB's command limits. See [command execution results](executor.md#command-results).
+
 ## Edit and save a query
 
 ```python

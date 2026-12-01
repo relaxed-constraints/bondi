@@ -12,6 +12,10 @@ The first implementation is tested against saved MongoDB 8.0.4 explains:
 
 - Standalone find and fully optimized aggregation explains: use top-level
   `executionStats` totals and the winning structured query plan.
+- For native CRUD command diagnostics, the execution plan can report internal
+  records processed while the application receives a scalar, distinct values or a
+  write reply. When the explain identifies one of these commands, `rows_returned`
+  stays `None`. Use the ordinary run's `row_count` for application output.
 - Split aggregations beginning with `$cursor`: use the final stage's output count.
   Whole-pipeline execution time is `None` when stages follow the cursor. Stage
   `executionTimeMillisEstimate` values are never summed.

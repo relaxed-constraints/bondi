@@ -25,6 +25,8 @@ class ExecutionResult:
         documents: Collected output rows when requested; otherwise None. Rows may be
             documents, scalars or arrays, depending on the backend.
         raw: Backend-native diagnostic response or execution metadata when available.
+            MongoCommandQuery retains the full reply unless collection is disabled
+            for distinct or findAndModify.
             Parsing is explicit; this result does not contain a QuerySummary.
         warnings: Nonfatal operation warnings; empty when none were reported.
         health_check_elapsed_ms: Preflight duration, excluded from elapsed_ms; zero if disabled.
