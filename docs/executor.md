@@ -127,7 +127,10 @@ to read-only queries merely because they are called run or explain.
 `run_workload()` and `generate_load()`. Each attempt sends one native command.
 Optional `query_kwargs` add command fields. Specify write concern in the saved
 command or through the connection. An explicit command write concern takes
-precedence. Writes require acknowledgement.
+precedence. Writes require acknowledgement. All six commands use the database’s
+BSON codec options. Count and distinct use its read preference and inherit its
+read concern unless the command supplies one. Both workload methods check shared
+options against every saved command before executing the first entry.
 
 | Command | `row_count` | `documents` with `collect_results=True` | `raw` with `collect_results=False` |
 | --- | --- | --- | --- |

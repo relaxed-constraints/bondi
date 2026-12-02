@@ -93,6 +93,14 @@ def _validate_command_options(query: MongoCommandQuery, options: Mapping, *, dia
             raise ValueError(f"MongoDB can only explain or profile one {name} statement")
 
 
+def _validate_entry_options(index, query, options, *, diagnostic=False):
+    if isinstance(query, MongoCommandQuery):
+        try:
+            _validate_command_options(query, options, diagnostic=diagnostic)
+        except ValueError as error:
+            raise ValueError(f"entry {index}: {error}") from error
+
+
 def _command_result(name: str, reply: dict, collect: bool, start: float, probe_ms: float):
     # A successful command envelope can still describe a partially failed write.
     if errors := reply.get("writeErrors"):
@@ -306,7 +314,12 @@ class AsyncMongoExecutor:
             name = next(iter(query.command))
             db = self.client[query.database]
             command = {**query.command, **options}
-            if name not in ("count", "distinct") and "writeConcern" not in command:
+            driver_options = {"codec_options": db.codec_options}
+            if name in ("count", "distinct"):
+                driver_options["read_preference"] = db.read_preference
+                if db.read_concern.document:
+                    command.setdefault("readConcern", db.read_concern.document)
+            elif "writeConcern" not in command:
                 concern = db.write_concern
                 if not concern.acknowledged:
                     raise ValueError("MongoCommandQuery requires acknowledged writes")
@@ -316,7 +329,7 @@ class AsyncMongoExecutor:
             probe_ms = await _preflight(self)
             start = perf_counter()
             with self._timeout():
-                reply = await db.command(command)
+                reply = await db.command(command, **driver_options)
                 return _command_result(name, reply, collect_results, start, probe_ms)
 
         collection = self.client[query.collection.database][query.collection.collection]
@@ -519,6 +532,7 @@ class AsyncMongoExecutor:
             self,
             workload,
             operation,
+            validate_entry=lambda index, query: _validate_entry_options(index, query, options),
             selection=selection,
             warmup_seconds=warmup_seconds,
             measurement_seconds=measurement_seconds,
@@ -640,11 +654,7 @@ class AsyncMongoExecutor:
         workload.validate()
         for index, entry in enumerate(workload):
             self._validate_query(entry.query)
-            if isinstance(entry.query, MongoCommandQuery):
-                try:
-                    _validate_command_options(entry.query, options, diagnostic=diagnostic)
-                except ValueError as error:
-                    raise ValueError(f"entry {index}: {error}") from error
+            _validate_entry_options(index, entry.query, options, diagnostic=diagnostic)
         results: list[ExecutionResult | None] = [None] * len(workload)
         next_index = 0
         stopped = False

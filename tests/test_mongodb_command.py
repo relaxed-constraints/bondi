@@ -6,9 +6,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from bson import Int64, ObjectId
+from bson.codec_options import CodecOptions
+from pymongo import ReadPreference
 from pymongo.errors import WriteConcernError, WriteError
+from pymongo.read_concern import ReadConcern
 from pymongo.write_concern import WriteConcern
 
+from bondi.load import Sequential
 from bondi.mongodb import AsyncMongoExecutor, MongoCollectionRef, MongoCommandQuery, MongoFindQuery
 from bondi.workload import Workload, WorkloadEntry
 
@@ -17,6 +21,9 @@ def driver(reply, **executor_options):
     client = MagicMock()
     db = client["shop"]
     db.command = AsyncMock(return_value=reply)
+    db.codec_options = CodecOptions(tz_aware=True)
+    db.read_preference = ReadPreference.SECONDARY
+    db.read_concern = ReadConcern("majority")
     db.write_concern = WriteConcern()
     return AsyncMongoExecutor(client, **executor_options), db
 
@@ -97,7 +104,12 @@ def test_result_retention(command, fields, rows, discard_raw, collect):
     result = asyncio.run(
         executor.run(query, collect_results=collect, query_kwargs={"comment": "r"})
     )
-    db.command.assert_awaited_once_with({**command, "comment": "r"})
+    expected = {**command, "comment": "r"}
+    driver_options = {"codec_options": db.codec_options}
+    if next(iter(command)) in ("count", "distinct"):
+        expected["readConcern"] = {"level": "majority"}
+        driver_options["read_preference"] = ReadPreference.SECONDARY
+    db.command.assert_awaited_once_with(expected, **driver_options)
     assert query.command == command
     assert result.row_count == len(rows)
     assert result.documents == (rows if collect else None)
@@ -134,7 +146,9 @@ def test_write_concern_inheritance_and_override():
     query = MongoCommandQuery("shop", command)
     db.write_concern = WriteConcern(w="majority")
     asyncio.run(executor.run(query))
-    db.command.assert_awaited_once_with({**command, "writeConcern": {"w": "majority"}})
+    db.command.assert_awaited_once_with(
+        {**command, "writeConcern": {"w": "majority"}}, codec_options=db.codec_options
+    )
     assert query.command == command
     db.write_concern = WriteConcern(w=0)
     with pytest.raises(ValueError, match="acknowledged"):
@@ -172,4 +186,32 @@ def test_options_cannot_override_persisted_command():
     for method in (executor.run, executor.explain, executor.profile):
         with pytest.raises(ValueError, match="query_kwargs"):
             asyncio.run(method(query, query_kwargs={"query": {}}))
+    db.command.assert_not_awaited()
+
+
+def test_explicit_read_concern_takes_precedence():
+    executor, db = driver({"n": 1})
+    query = MongoCommandQuery("shop", {"count": "items", "readConcern": {"level": "local"}})
+    asyncio.run(executor.run(query))
+    assert db.command.await_args.args[0] == query.command
+
+
+def test_generate_load_rejects_later_conflict_before_write():
+    executor, db = driver({"ok": 1, "n": 1})
+    workload = Workload(
+        [
+            WorkloadEntry(MongoCommandQuery("shop", {"insert": "items", "documents": [{}]})),
+            WorkloadEntry(MongoCommandQuery("shop", {"count": "items", "comment": "saved"})),
+        ]
+    )
+    with pytest.raises(ValueError, match="entry 1: .*comment"):
+        asyncio.run(
+            executor.generate_load(
+                workload,
+                selection=Sequential(),
+                measurement_seconds=1,
+                drain_timeout_seconds=1,
+                query_kwargs={"comment": "trial"},
+            )
+        )
     db.command.assert_not_awaited()

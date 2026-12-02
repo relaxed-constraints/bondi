@@ -31,6 +31,7 @@ async def _generate_load(
     drain_timeout_seconds,
     return_load_results,
     on_result,
+    validate_entry=None,
 ):
     executor._check_open()
     if not isinstance(workload, Workload):
@@ -38,8 +39,10 @@ async def _generate_load(
     workload.validate()
     if not len(workload):
         raise ValueError("load generation requires a nonempty workload")
-    for entry in workload:
+    for index, entry in enumerate(workload):
         executor._validate_query(entry.query)
+        if validate_entry is not None:
+            validate_entry(index, entry.query)
     if not isinstance(selection, (WeightedRandom, UniformRandom, Sequential, ByPattern)):
         raise TypeError("selection must be WeightedRandom, UniformRandom, Sequential or ByPattern")
     _duration(warmup_seconds, "warmup_seconds", zero=True)

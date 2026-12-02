@@ -16,6 +16,9 @@ _BATCH_FIELDS = {"insert": "documents", "update": "updates", "delete": "deletes"
 class MongoCommandQuery:
     """Describe one native MongoDB command for execution or workload persistence.
 
+    During replay, all commands use the database's BSON codec options. Count and
+    distinct use its read preference and inherit its read concern when omitted.
+
     Args:
         database: Logical database name.
         command: Ordered BSON document beginning with the command name and target collection.
