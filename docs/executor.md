@@ -121,6 +121,42 @@ every entry. They do not translate options between query kinds. The driver or se
 The executor does not enforce read-only queries. Aggregation may write through `$out` or `$merge`. Database permissions determine access. These methods are not restricted
 to read-only queries merely because they are called run or explain.
 
+#### Command results
+
+`MongoExecutor` and `AsyncMongoExecutor` accept `MongoCommandQuery` in `run()`,
+`run_workload()` and `generate_load()`. Each attempt sends one native command.
+Optional `query_kwargs` add command fields. Specify write concern in the saved
+command or through the connection. An explicit command write concern takes
+precedence. Writes require acknowledgement. All six commands use the database’s
+BSON codec options. Count and distinct use its read preference and inherit its
+read concern unless the command supplies one. Both workload methods check shared
+options against every saved command before executing the first entry.
+
+| Command | `row_count` | `documents` with `collect_results=True` | `raw` with `collect_results=False` |
+| --- | --- | --- | --- |
+| count | 1, including a count of zero | `[reply["n"]]` | Full reply |
+| distinct | Number of values | `reply["values"]` | `None` |
+| insert, update, delete | 0 | `[]` | Full reply, including reported write counts |
+| findAndModify | 1 for a returned document, 0 for null | `[reply["value"]]` or `[]` for null | `None` |
+
+With collection enabled, `raw` always holds the complete native reply. With collection
+disabled, `documents` is always `None`. For example, inspect
+`executor.run(reserve_stock).raw["nModified"]` to learn whether the reservation succeeded.
+
+An item-level write error or write-concern error raises a PyMongo operation exception
+with the native reply in `details`. Workload methods capture handled failures in
+`result.error`, leaving `row_count`, `documents` and `raw` unset. Inspect exception
+details for any partial writes. A timeout can leave the write outcome unknown.
+The executor adds no write retries.
+
+`explain()` and `profile()` support count, distinct, findAndModify, and update/delete
+commands with exactly one statement. One statement may affect many documents.
+Both diagnostics reject inserts. Their workload variants check eligibility before
+sending any query or health probe and identify unsupported entries by zero-based
+position. Diagnostics return the full explain reply in `raw` and leave `row_count`
+and `documents` unset. Profiling a write leaves the target records unchanged.
+Use `run()` to measure acknowledged write latency.
+
 ### Couchbase
 
 ```python

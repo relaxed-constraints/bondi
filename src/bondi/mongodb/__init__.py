@@ -2,6 +2,7 @@
 
 from bondi.mongodb.aggregate import MongoAggregateQuery
 from bondi.mongodb.collection import MongoCollectionRef
+from bondi.mongodb.command import MongoCommandQuery
 from bondi.mongodb.estimator import AsyncMongoSampleEstimator, MongoSampleEstimator
 from bondi.mongodb.executor import AsyncMongoExecutor
 from bondi.mongodb.explain import summarize
@@ -41,6 +42,7 @@ __all__ = [
     "AsyncMongoExecutor",
     "MongoAggregateQuery",
     "MongoCollectionRef",
+    "MongoCommandQuery",
     "MongoFindQuery",
     "summarize",
 ]

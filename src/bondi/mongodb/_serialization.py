@@ -77,6 +77,7 @@ def _load_envelope(
     bson_fields: tuple[str, ...],
     *,
     versions: tuple[int, ...] = (1,),
+    target_fields: tuple[str, ...] = ("database", "collection"),
 ) -> tuple[dict, dict]:
     """Decode and check envelope metadata; query classes validate their payloads."""
     fields = {"format_version", "query_kind", "target"} | payload_fields
@@ -105,8 +106,8 @@ def _load_envelope(
     if data["query_kind"] != kind:
         raise ValueError("Unsupported query_kind")
     collection = data["target"]
-    if not isinstance(collection, dict) or set(collection) != {"database", "collection"}:
-        raise ValueError("target must contain exactly database and collection")
+    if not isinstance(collection, dict) or set(collection) != set(target_fields):
+        raise ValueError(f"target must contain exactly {' and '.join(target_fields)}")
     return raw, data
 
 

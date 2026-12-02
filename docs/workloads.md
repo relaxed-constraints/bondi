@@ -18,7 +18,7 @@ print(len(workload))
 print(workload[0].query.filter)
 ```
 
-All entries must use the same backend. MongoDB find and aggregation queries can
+All entries must use the same backend. MongoDB find, aggregation and command queries can
 coexist in one workload. SQL++ and PostgreSQL SQL each use their own backend. The shared `Query` protocol describes
 common behavior without translating query languages.
 
