@@ -6,13 +6,21 @@ render_macros: true
 
 ## Current release
 
-Version {{ bondi_version }} adds PostgreSQL as a document backend. Deploy a local
-server, load data into JSONB tables, execute and profile SQL workloads, and
-manage B-tree and GIN indexes. Install `bondi[postgresql]` for database operations.
-See the [PostgreSQL walkthrough](postgresql-query.md).
+Version {{ bondi_version }} adds `MongoCommandQuery` for replaying count, distinct,
+insert, update, delete and findAndModify operations alongside finds and aggregations.
+Save commands in BSON-aware workloads, inspect native write replies, and check
+diagnostic eligibility before a workload starts. See [MongoDB CRUD commands](find-query.md#native-crud-commands)
+and [command execution results](executor.md#command-results).
 
 Release artifacts are available on [PyPI](https://pypi.org/project/bondi/{{ bondi_version }}/)
 and [GitHub](https://github.com/relaxed-constraints/bondi/releases/tag/v{{ bondi_version }}).
+
+## 0.4.3 verification
+
+All 1,686 offline tests passed. Three live MongoDB executor and load tests passed
+against a disposable deployment, covering all six commands, partial writes,
+diagnostic eligibility and sustained replay. Both distributions passed Twine's
+strict metadata checks.
 
 ## 0.4.2 verification
 

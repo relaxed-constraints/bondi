@@ -27,7 +27,7 @@ or use the [API reference](api.md) to look up a particular class or method.
 | --- | --- | --- | --- |
 | **[Local deployments via CLI & API](deployment.md)** | ✅ Supported | ✅ Supported | ✅ Named Docker deployment |
 | **[Dataset loading](datasets.md)** | ✅ Files, Python documents and Hugging Face datasets | ✅ Same sources, with type conversion | ✅ Same sources, JSONB tables |
-| **[Native queries and workload persistence](workloads.md)** | ✅ Find and aggregation |  ✅ SQL++ | ✅ SQL with positional bindings |
+| **[Native queries and workload persistence](workloads.md)** | ✅ Find, aggregation and six native CRUD commands |  ✅ SQL++ | ✅ SQL with positional bindings |
 | **[Query and workload execution, explain and profiling](executor.md)** | ✅ Supported |  ✅ Supported; detailed profiling requires enterprise edition | ✅ Standalone reads and instrumented plans |
 | **[Index lifecycle](indexes.md)** | Ordered and MongoDB-native indexes | Ordered and SQL++ expression indexes | JSONB path B-trees, expression B-trees and GIN |
 | **[Load generation](load-generation.md)** | ✅ Sustained load with sync and async executors | ✅ Same API | ✅ Same API |
