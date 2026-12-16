@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in single-node MongoDB replica sets for local transaction tests with `deploy_mongodb(replica_set="rs0")` or `--replica-set rs0`. BONDI waits for a writable primary and preserves the topology across restarts.
+
 ## 0.4.3 — 2026-12-02
 
 - Honor database codec options and read settings during MongoDB command replay, and detect conflicting command options before sustained load begins.

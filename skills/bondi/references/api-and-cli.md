@@ -139,6 +139,15 @@ conflicts fail before Docker access. The selected version is stored in
 still match, except MongoDB memory options described below. Use a new name and free ports for another version; this feature does
 not upgrade, downgrade or migrate an existing database.
 
+### Single-node MongoDB replica sets
+
+Check the installed signature for `replica_set` or CLI help for `--replica-set`.
+For local transaction tests, use a fresh name and free port, for example
+`deploy_mongodb("mongo-tx", port=27050, replica_set="rs0")`. Use the returned
+connection URI, including its direct connection option. Omission keeps the saved
+topology or creates a new standalone deployment. Existing standalone deployments
+cannot be converted in place.
+
 ### MongoDB memory limits (0.1.10+)
 
 Check the installed signature/help for `memory_limit_mb` and

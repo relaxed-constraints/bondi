@@ -29,6 +29,7 @@ def test_deploy_defaults_and_options(db, capsys):
             timeout=120,
             memory_limit_mb=None,
             wiredtiger_cache_size_gb=None,
+            replica_set=None,
         )
         assert (
             main(
@@ -40,6 +41,8 @@ def test_deploy_defaults_and_options(db, capsys):
                     "demo",
                     "--port",
                     "27019",
+                    "--replica-set",
+                    "rs0",
                     "--timeout",
                     "300",
                 ]
@@ -51,6 +54,7 @@ def test_deploy_defaults_and_options(db, capsys):
             port=27019,
             version=None,
             timeout=300,
+            replica_set="rs0",
             memory_limit_mb=None,
             wiredtiger_cache_size_gb=None,
         )

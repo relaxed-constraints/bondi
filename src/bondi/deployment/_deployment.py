@@ -82,6 +82,7 @@ class Deployment:
         created_at: UTC time when BONDI first saved the deployment; None for older deployments.
         memory_limit_mb: Saved container limit in MiB, or None if not explicitly saved.
         wiredtiger_cache_size_gb: Saved MongoDB cache size in GiB, or None.
+        replica_set: Single-node MongoDB replica set name, or None for standalone deployments.
         data_memory_mb: Saved Couchbase Data Service quota in MiB, or None.
         index_memory_mb: Saved Couchbase Index Service quota in MiB, or None.
         bucket_memory_mb: Saved Couchbase bucket quota in MiB, or None.
@@ -106,15 +107,20 @@ class Deployment:
     bucket_memory_mb: int | None = None
     created_at: datetime | None = None
     database: str | None = None
+    replica_set: str | None = None
 
     @property
     def uri(self) -> str:
-        """Database connection URI on the local machine (without credentials)."""
+        """Local URI without credentials. Replica sets use a direct connection to the host port."""
         if self.backend == "couchbase":
             return f"couchbase://127.0.0.1:{self.kv_port}?network=external"
         if self.backend == "postgresql":
             return f"postgresql://127.0.0.1:{self.port}/{quote(self.database, safe='')}"
-        return f"mongodb://127.0.0.1:{self.port}/"
+        uri = f"mongodb://127.0.0.1:{self.port}/"
+        if self.replica_set is not None:
+            # The member advertises its container port, which may differ from the host port.
+            return f"{uri}?replicaSet={self.replica_set}&directConnection=true"
+        return uri
 
     @property
     def connection(self) -> MongoConnection | CouchbaseConnection | PostgresConnection:
@@ -191,6 +197,10 @@ class Deployment:
             from ._couchbase import initialize
 
             initialize(self, deadline=deadline)
+        elif self.replica_set is not None:
+            from ._replica_set import initialize
+
+            initialize(self.port, self.replica_set, deadline=deadline)
         return self
 
     def stop(self, *, timeout: float = 120) -> Self:
@@ -208,6 +218,8 @@ class Deployment:
         Returns:
             running, starting, unhealthy, stopped, or removed. Removed means
             no container exists; a retained data volume may still exist.
+            A healthy replica set container reports starting until its named
+            member is a writable primary.
         """
         output = self._run("ps", "--all", "--format", "json", self.backend)
         # Compose versions emit either a JSON array or newline-delimited objects.
@@ -233,6 +245,11 @@ class Deployment:
             try:
                 ready(self)
             except (RuntimeError, ValueError):
+                return "starting"
+        elif self.replica_set is not None:
+            from ._replica_set import ready
+
+            if not ready(self.port, self.replica_set):
                 return "starting"
         return "running"
 
@@ -320,6 +337,8 @@ def get_deployment(name: str) -> Deployment:
     extra["created_at"] = (
         datetime.fromisoformat(config["created_at"]) if config.get("created_at") else None
     )
+    if config["backend"] == "mongodb":
+        extra["replica_set"] = _replica_set_name(config.get("replica_set"))
     if config["backend"] == "couchbase":
         # Version-1 deployments predating this option used a 4 GiB template.
         extra["memory_limit_mb"] = config.get("memory_limit_mb", 4096)
@@ -340,12 +359,24 @@ def list_deployments() -> list[Deployment]:
     return [get_deployment(path.parent.name) for path in sorted(root.glob("*/deployment.json"))]
 
 
+def _replica_set_name(value: str | None) -> str | None:
+    if value is not None and (
+        not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", value)
+    ):
+        raise ValueError(
+            "replica_set must start with a letter or digit and contain 1–64 ASCII letters, "
+            "digits, underscores or hyphens"
+        )
+    return value
+
+
 def deploy_mongodb(
     name: str = "mongodb",
     *,
     port: int = 27017,
     memory_limit_mb: int | None = None,
     wiredtiger_cache_size_gb: float | None = None,
+    replica_set: str | None = None,
     version: str | None = None,
     timeout: float = 120,
 ) -> Deployment:
@@ -356,6 +387,10 @@ def deploy_mongodb(
         port: Localhost port (1–65535); each simultaneous deployment needs its own.
         version: Numeric major.minor.patch version. None reuses a saved image or
             selects 8.0.16 for a new deployment. Explicit conflicts are rejected.
+        replica_set: Start a single-node replica set and wait for a writable primary.
+            Use 1–64 ASCII letters, digits, underscores or hyphens, starting with a
+            letter or digit. None creates a standalone server or reuses the saved
+            topology. An explicit name must match an existing deployment.
         memory_limit_mb: Positive integer container cap in MiB. None leaves new
             deployments uncapped or reuses an existing value.
         wiredtiger_cache_size_gb: Finite number from 0.25 to 10000 in GiB
@@ -369,7 +404,7 @@ def deploy_mongodb(
         A ready Deployment, usable with MongoExecutor.from_connection(deployment.connection).
 
     Raises:
-        ValueError: Invalid arguments or saved port/image conflicts with this request.
+        ValueError: Invalid arguments or a saved port, image or replica set conflict.
         RuntimeError: Port unavailable or startup failed. New deployments are cleaned
             up on failure; existing deployments retain their data and configuration.
             If cleanup fails, metadata is retained with recovery instructions.
@@ -394,6 +429,7 @@ def deploy_mongodb(
             "port": port,
             "memory_limit_mb": memory_limit_mb,
             "wiredtiger_cache_size_gb": wiredtiger_cache_size_gb,
+            "replica_set": _replica_set_name(replica_set),
         },
         version=version,
         timeout=timeout,
@@ -588,7 +624,7 @@ def _deploy(name: str, settings: dict, *, version: str | None, timeout: float) -
             key
             for key, value in settings.items()
             if key not in memory_keys
-            and (key not in _COUCHBASE_QUOTA_KEYS or value is not None)
+            and (key not in (*_COUCHBASE_QUOTA_KEYS, "replica_set") or value is not None)
             and getattr(deployment, key) != value
         ]
         # Saved images are authoritative, including legacy maintenance edits.
@@ -668,13 +704,14 @@ def _deploy(name: str, settings: dict, *, version: str | None, timeout: float) -
             service["volumes"] = ["postgresql-data:/var/lib/postgresql"]
     if settings.get("memory_limit_mb") is not None:
         service["mem_limit"] = f"{settings['memory_limit_mb']}m"
-    if backend == "mongodb" and settings["wiredtiger_cache_size_gb"] is not None:
-        service["command"] = [
-            "mongod",
-            "--bind_ip_all",
-            "--wiredTigerCacheSizeGB",
-            str(settings["wiredtiger_cache_size_gb"]),
-        ]
+    if backend == "mongodb":
+        flags = []
+        if settings["wiredtiger_cache_size_gb"] is not None:
+            flags.extend(["--wiredTigerCacheSizeGB", str(settings["wiredtiger_cache_size_gb"])])
+        if settings["replica_set"] is not None:
+            flags.extend(["--replSet", settings["replica_set"]])
+        if flags:
+            service["command"] = ["mongod", "--bind_ip_all", *flags]
     config = {
         "format_version": 1,
         **settings,

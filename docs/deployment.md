@@ -253,9 +253,11 @@ The default deployment name is `mongodb` and the default port is `27017`.
 New deployments use `mongo:8.0.16` unless you select another version.
 MongoDB binds to `127.0.0.1` and runs without authentication for local research.
 BONDI checks readiness with a MongoDB ping inside the container.
+For a [single-node replica set](#single-node-mongodb-replica-sets), BONDI also
+waits for the named member to become a writable primary.
 
 Repeated deployment requests reuse matching settings.
-Conflicting ports or images raise an error.
+Conflicting ports, images or explicit replica set names raise an error.
 Memory settings have separate reuse rules, described below.
 Managed deployments do not adopt older repository-level Compose containers.
 
@@ -352,7 +354,7 @@ For new names, omission selects MongoDB 8.0.16, Couchbase 7.6.2 or PostgreSQL 17
 For saved names, omission reuses the saved image.
 An explicit version must match that image exactly.
 Otherwise, BONDI rejects the request before contacting Docker or changing files.
-Other settings must also match, subject to the MongoDB memory rules below.
+Other settings must also match, subject to the MongoDB replica set and memory rules below.
 
 BONDI rejects aliases such as `latest`, partial versions, suffixes and arbitrary image references.
 A valid version string does not guarantee an available image or compatible initialization.
@@ -368,6 +370,46 @@ Reuse, stop/start and removal with retained data preserve saved Compose files.
 Deployment does not upgrade databases, downgrade databases or migrate data.
 Use a new name and free ports for a different version.
 Use `bondi deployment start NAME` or `get_deployment(NAME).start()` to reuse all saved settings.
+
+## Single-node MongoDB replica sets
+
+For local multi-document transaction tests, choose a fresh deployment name and
+an unused port. The replica set name can contain 1–64 ASCII letters, digits,
+underscores or hyphens and must start with a letter or digit.
+The Python and CLI commands below are equivalent.
+
+```python
+from bondi.deployment import deploy_mongodb
+
+db = deploy_mongodb("mongo-tx", port=27050, replica_set="rs0")
+print(db.replica_set, db.connection.uri)
+```
+
+```sh
+bondi deployment create mongodb --name mongo-tx --port 27050 --replica-set rs0
+```
+
+BONDI initializes the member on first startup and waits for a writable primary.
+Use the returned connection URI with PyMongo. It includes the replica set name
+and `directConnection=true` so the client uses the published host port even
+when the member advertises its internal Docker port.
+
+```python
+from pymongo import MongoClient
+
+with MongoClient(db.connection.uri) as client, client.start_session() as session:
+    with session.start_transaction():
+        client.demo.posts.insert_one({"body": "First reply"}, session=session)
+        client.demo.history.insert_one({"event": "reply created"}, session=session)
+```
+
+New deployments default to standalone MongoDB. On reuse, omitting the option
+keeps the saved topology. An explicit name must match the saved replica set.
+Use a new deployment to switch from standalone or change the set name.
+Stopping and starting the deployment preserves the replica set and data.
+
+Use this mode to exercise transaction commit and rollback. A single member
+cannot simulate replication lag, redundancy or failover between nodes.
 
 ## MongoDB memory limits
 

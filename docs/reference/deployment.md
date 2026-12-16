@@ -8,6 +8,10 @@ Multiple matches display the same Name, Status, URI, Image and Created rows and 
 older configurations; tables display `—` when it is unknown.
 Python deployment lookups continue to take exact names.
 
+For local transaction tests, pass `replica_set="rs0"` and connect with
+`Deployment.connection`. See [single-node MongoDB replica sets](../deployment.md#single-node-mongodb-replica-sets)
+for startup, reuse and PyMongo examples.
+
 ::: bondi.deployment.deploy_mongodb
     options:
       show_root_heading: true
