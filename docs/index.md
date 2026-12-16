@@ -25,7 +25,7 @@ or use the [API reference](api.md) to look up a particular class or method.
 
 | Capability | MongoDB | Couchbase | PostgreSQL |
 | --- | --- | --- | --- |
-| **[Local deployments via CLI & API](deployment.md)** | ✅ Supported | ✅ Supported | ✅ Named Docker deployment |
+| **[Local deployments via CLI & API](deployment.md)** | ✅ Standalone and [single-node replica sets](deployment.md#single-node-mongodb-replica-sets) | ✅ Supported | ✅ Named Docker deployment |
 | **[Dataset loading](datasets.md)** | ✅ Files, Python documents and Hugging Face datasets | ✅ Same sources, with type conversion | ✅ Same sources, JSONB tables |
 | **[Native queries and workload persistence](workloads.md)** | ✅ Find, aggregation and six native CRUD commands |  ✅ SQL++ | ✅ SQL with positional bindings |
 | **[Query and workload execution, explain and profiling](executor.md)** | ✅ Supported |  ✅ Supported; detailed profiling requires enterprise edition | ✅ Standalone reads and instrumented plans |

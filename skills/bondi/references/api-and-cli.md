@@ -139,7 +139,7 @@ conflicts fail before Docker access. The selected version is stored in
 still match, except MongoDB memory options described below. Use a new name and free ports for another version; this feature does
 not upgrade, downgrade or migrate an existing database.
 
-### Single-node MongoDB replica sets
+### Single-node MongoDB replica sets (0.4.4+)
 
 Check the installed signature for `replica_set` or CLI help for `--replica-set`.
 For local transaction tests, use a fresh name and free port, for example

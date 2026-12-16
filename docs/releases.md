@@ -6,14 +6,22 @@ render_macros: true
 
 ## Current release
 
-Version {{ bondi_version }} adds `MongoCommandQuery` for replaying count, distinct,
-insert, update, delete and findAndModify operations alongside finds and aggregations.
-Save commands in BSON-aware workloads, inspect native write replies, and check
-diagnostic eligibility before a workload starts. See [MongoDB CRUD commands](find-query.md#native-crud-commands)
-and [command execution results](executor.md#command-results).
+Version {{ bondi_version }} adds [single-node MongoDB replica sets](deployment.md#single-node-mongodb-replica-sets)
+for local transaction tests. Use `deploy_mongodb(replica_set="rs0")` or
+`bondi deployment create mongodb --replica-set rs0` with a fresh deployment name.
+BONDI initializes the member, waits for a writable primary and preserves the
+replica set on restart. New deployments still default to standalone MongoDB.
 
 Release artifacts are available on [PyPI](https://pypi.org/project/bondi/{{ bondi_version }}/)
 and [GitHub](https://github.com/relaxed-constraints/bondi/releases/tag/v{{ bondi_version }}).
+
+## 0.4.4 verification
+
+All 1,702 offline tests and five live MongoDB deployment tests passed.
+The new test committed writes across two collections, verified rollback on a
+duplicate key and checked persistence after restarting a single-node replica
+set. Ruff, the strict documentation build and Twine checks on both distributions
+passed.
 
 ## 0.4.3 verification
 
