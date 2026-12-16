@@ -152,3 +152,40 @@ def test_mongo_memory_limits(tmp_path, monkeypatch, live_ports):
     finally:
         for db in list_deployments():
             db.remove()
+
+
+def test_single_node_replica_set_transactions_and_restart(tmp_path, monkeypatch, live_ports):
+    from pymongo.errors import DuplicateKeyError
+
+    monkeypatch.setenv("BONDI_DEPLOYMENT_DIR", str(tmp_path))
+    port = live_ports.claim("mongodb")[0]
+    db = deploy_mongodb("tx-test", port=port, replica_set="rs0", wiredtiger_cache_size_gb=0.25)
+    try:
+        assert db.status() == "running"
+        with MongoClient(db.connection.uri, serverSelectionTimeoutMS=5000) as client:
+            assert client.admin.command("hello")["setName"] == "rs0"
+            posts = client.demo.posts
+            history = client.demo.history
+            posts.insert_one({"_id": 1, "count": 0})
+            history.insert_one({"_id": 1})
+
+            with client.start_session() as session:
+                with session.start_transaction():
+                    posts.update_one({"_id": 1}, {"$inc": {"count": 1}}, session=session)
+                    history.insert_one({"_id": 2}, session=session)
+
+                with pytest.raises(DuplicateKeyError), session.start_transaction():
+                    posts.update_one({"_id": 1}, {"$inc": {"count": 1}}, session=session)
+                    history.insert_one({"_id": 2}, session=session)
+            assert posts.find_one(1)["count"] == 1
+
+        db.stop()
+        assert db.status() == "stopped"
+        db = deploy_mongodb("tx-test", port=port)
+        assert db.replica_set == "rs0"
+        assert db.status() == "running"
+        with MongoClient(db.connection.uri, serverSelectionTimeoutMS=5000) as client:
+            assert client.demo.posts.find_one(1)["count"] == 1
+            assert client.demo.history.count_documents({}) == 2
+    finally:
+        db.remove()

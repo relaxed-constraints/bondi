@@ -44,6 +44,7 @@ def create():
 @create.command("mongodb")
 @click.option("--name", default="mongodb", show_default=True)
 @click.option("--port", type=int, default=27017, show_default=True)
+@click.option("--replica-set", help="Single-node replica set name. Omission reuses saved settings.")
 @click.option(
     "--memory-limit-mb", type=int, help="Container cap in MiB. Omission reuses saved settings."
 )
@@ -246,6 +247,7 @@ def _run(args):
                     timeout=args.timeout,
                     memory_limit_mb=args.memory_limit_mb,
                     wiredtiger_cache_size_gb=args.wiredtiger_cache_size_gb,
+                    replica_set=args.replica_set,
                 )
             else:
                 password = "bondi-local"
@@ -323,6 +325,8 @@ def _run(args):
                         else f"{db.wiredtiger_cache_size_gb} GiB"
                     )
                     message(f"Saved WiredTiger cache size: {cache}")
+                    if db.replica_set is not None:
+                        message(f"Saved replica set: {db.replica_set}")
             elif args.command == "logs":
                 sys.stdout.write(db.logs(tail=args.tail))
     except FileNotFoundError as exc:
